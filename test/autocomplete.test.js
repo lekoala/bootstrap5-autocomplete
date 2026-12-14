@@ -72,15 +72,16 @@ test("fixed positioning compensates visual viewport offsets", (t) => {
     el.remove();
   });
 
+  let inputY = 100;
   inst._searchInput.getBoundingClientRect = () => ({
     x: 20,
-    y: 100,
+    y: inputY,
     left: 20,
-    top: 100,
+    top: inputY,
     width: 100,
     height: 20,
     right: 120,
-    bottom: 120,
+    bottom: inputY + 20,
   });
   inst._dropElement.getBoundingClientRect = () => {
     const x = (parseFloat(inst._dropElement.style.left) || 0) - viewport.offsetLeft;
@@ -107,6 +108,15 @@ test("fixed positioning compensates visual viewport offsets", (t) => {
   viewport.height = 200;
   inst._positionMenu();
   t.is(inst._dropElement.style.transform, "translateY(calc(-100.1% - 20px))");
+  t.is(inst._dropElement.style.maxHeight, "96px");
+
+  // With less room above than below, the menu stays below and is cropped to
+  // the visual viewport instead of being flipped offscreen.
+  viewport.height = 150;
+  inputY = 50;
+  inst._positionMenu();
+  t.is(inst._dropElement.style.transform, "unset");
+  t.is(inst._dropElement.style.maxHeight, "76px");
 
   inst.dispose();
   t.deepEqual(listenerCalls.removed, ["scroll", "resize"]);

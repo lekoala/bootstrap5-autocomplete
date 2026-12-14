@@ -164,6 +164,7 @@ const DEFAULTS = {
 const LOADING_CLASS = "is-loading";
 const ACTIVE_CLASS = "is-active";
 const SHOW_CLASS = "show";
+const MAX_MENU_HEIGHT = 280;
 const NEXT = "next";
 const PREV = "prev";
 
@@ -534,7 +535,7 @@ class Autocomplete {
     this._dropElement = document.createElement("ul");
     this._dropElement.id = "ac-menu-" + counter;
     this._dropElement.classList.add("dropdown-menu", "autocomplete-menu", "p-0");
-    this._dropElement.style.maxHeight = "280px";
+    this._dropElement.style.maxHeight = MAX_MENU_HEIGHT + "px";
     if (!this._config.fullWidth) {
       this._dropElement.style.maxWidth = "360px";
     }
@@ -1198,6 +1199,9 @@ class Autocomplete {
 
     // Reset any height overflow adjustement
     this._dropElement.style.transform = "unset";
+    if (fixed) {
+      this._dropElement.style.maxHeight = MAX_MENU_HEIGHT + "px";
+    }
 
     if (fixed) {
       if (viewport && (viewport.offsetLeft !== 0 || viewport.offsetTop !== 0)) {
@@ -1237,13 +1241,27 @@ class Autocomplete {
     // Overflow height. Client rectangles and the visual viewport offsets do not
     // always use the same coordinate space; fixedOffset converts between them.
     const dropBounds = this._dropElement.getBoundingClientRect();
+    let viewportTop = 0;
     let viewportBottom = window.innerHeight;
     if (fixed && viewport) {
-      viewportBottom = viewport.offsetTop + fixedOffsetY + viewport.height;
+      viewportTop = viewport.offsetTop + fixedOffsetY;
+      viewportBottom = viewportTop + viewport.height;
+    }
+    const inputBottom = bounds.y + bounds.height;
+    const spaceBelow = viewportBottom - inputBottom;
+    const spaceAbove = bounds.y - viewportTop;
+    const showAbove = fixed
+      ? dropBounds.height > spaceBelow && spaceAbove > spaceBelow
+      : dropBounds.y + dropBounds.height > viewportBottom;
+
+    if (fixed) {
+      const availableHeight = Math.max(0, (showAbove ? spaceAbove : spaceBelow) - 4);
+      this._dropElement.style.maxHeight = Math.min(MAX_MENU_HEIGHT, availableHeight) + "px";
     }
 
-    // We display above input if it overflows
-    if (dropBounds.y + dropBounds.height > viewportBottom) {
+    // Fixed menus only flip when more room is available above; other menus
+    // keep the previous overflow behavior.
+    if (showAbove) {
       // We need to add the offset twice
       const topOffset = fullWidth ? bounds.height + 4 : bounds.height;
       // In chrome, we need 100.1% to avoid blurry text

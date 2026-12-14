@@ -36,3 +36,78 @@ test("it doesn't contain debug log", (t) => {
   let count = (Autocomplete.toString().match(/console\.log/g) || []).length;
   t.is(count, 0, "The dev should pay more attention");
 });
+
+test("fixed positioning compensates visual viewport offsets", (t) => {
+  const originalViewport = window.visualViewport;
+  const listenerCalls = {
+    added: [],
+    removed: [],
+  };
+  const viewport = {
+    offsetLeft: 30,
+    offsetTop: 40,
+    width: 300,
+    height: 300,
+    addEventListener: (type) => listenerCalls.added.push(type),
+    removeEventListener: (type) => listenerCalls.removed.push(type),
+  };
+  Object.defineProperty(window, "visualViewport", {
+    configurable: true,
+    value: viewport,
+  });
+  t.teardown(() => {
+    Object.defineProperty(window, "visualViewport", {
+      configurable: true,
+      value: originalViewport,
+    });
+  });
+
+  const el = document.createElement("input");
+  document.body.appendChild(el);
+  const inst = new Autocomplete(el, { fixed: true });
+  t.teardown(() => {
+    if (Autocomplete.getInstance(el)) {
+      inst.dispose();
+    }
+    el.remove();
+  });
+
+  inst._searchInput.getBoundingClientRect = () => ({
+    x: 20,
+    y: 100,
+    left: 20,
+    top: 100,
+    width: 100,
+    height: 20,
+    right: 120,
+    bottom: 120,
+  });
+  inst._dropElement.getBoundingClientRect = () => {
+    const x = (parseFloat(inst._dropElement.style.left) || 0) - viewport.offsetLeft;
+    const y = (parseFloat(inst._dropElement.style.top) || 0) - viewport.offsetTop;
+    return {
+      x,
+      y,
+      left: x,
+      top: y,
+      width: 100,
+      height: 100,
+      right: x + 100,
+      bottom: y + 100,
+    };
+  };
+
+  inst._positionMenu();
+
+  t.is(inst._dropElement.style.left, "50px");
+  t.is(inst._dropElement.style.top, "160px");
+  t.is(inst._dropElement.style.transform, "unset");
+  t.deepEqual(listenerCalls.added, ["scroll", "resize"]);
+
+  viewport.height = 200;
+  inst._positionMenu();
+  t.is(inst._dropElement.style.transform, "translateY(calc(-100.1% - 20px))");
+
+  inst.dispose();
+  t.deepEqual(listenerCalls.removed, ["scroll", "resize"]);
+});

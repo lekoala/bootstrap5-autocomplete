@@ -1199,9 +1199,6 @@ class Autocomplete {
 
     // Reset any height overflow adjustement
     this._dropElement.style.transform = "unset";
-    if (fixed) {
-      this._dropElement.style.maxHeight = MAX_MENU_HEIGHT + "px";
-    }
 
     if (fixed) {
       if (viewport && (viewport.offsetLeft !== 0 || viewport.offsetTop !== 0)) {
@@ -1250,8 +1247,10 @@ class Autocomplete {
     const inputBottom = bounds.y + bounds.height;
     const spaceBelow = viewportBottom - inputBottom;
     const spaceAbove = bounds.y - viewportTop;
+    const naturalHeight = Math.max(dropBounds.height, this._dropElement.scrollHeight);
+    const menuHeight = Math.min(naturalHeight, MAX_MENU_HEIGHT);
     const showAbove = fixed
-      ? dropBounds.height > spaceBelow && spaceAbove > spaceBelow
+      ? menuHeight > spaceBelow && spaceAbove > spaceBelow
       : dropBounds.y + dropBounds.height > viewportBottom;
 
     if (fixed) {

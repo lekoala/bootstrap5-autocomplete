@@ -164,6 +164,7 @@ const DEFAULTS = {
 const LOADING_CLASS = "is-loading";
 const ACTIVE_CLASS = "is-active";
 const SHOW_CLASS = "show";
+const MAX_MENU_HEIGHT = 280;
 const NEXT = "next";
 const PREV = "prev";
 
@@ -172,7 +173,6 @@ const PREV = "prev";
  */
 const INSTANCE_MAP = new WeakMap();
 let counter = 0;
-let activeCounter = 0;
 
 // #endregion
 
@@ -305,7 +305,6 @@ class Autocomplete {
     }
     INSTANCE_MAP.set(el, this);
     counter++;
-    activeCounter++;
     this._searchInput = el;
 
     this._configure(config);
@@ -329,6 +328,8 @@ class Autocomplete {
     if (this._config.fixed) {
       document.addEventListener("scroll", this, true);
       window.addEventListener("resize", this);
+      window.visualViewport?.addEventListener("scroll", this);
+      window.visualViewport?.addEventListener("resize", this);
     }
 
     const clearControl = this._getClearControl();
@@ -383,8 +384,6 @@ class Autocomplete {
   }
 
   dispose() {
-    activeCounter--;
-
     ["focus", "change", "blur", "input", "beforeinput", "keydown"].forEach((type) => {
       this._searchInput.removeEventListener(type, this);
     });
@@ -397,10 +396,11 @@ class Autocomplete {
       clearControl.removeEventListener("click", this);
     }
 
-    // only remove if there are no more active elements
-    if (this._config.fixed && activeCounter <= 0) {
+    if (this._config.fixed) {
       document.removeEventListener("scroll", this, true);
       window.removeEventListener("resize", this);
+      window.visualViewport?.removeEventListener("scroll", this);
+      window.visualViewport?.removeEventListener("resize", this);
     }
 
     this._dropElement.parentElement.removeChild(this._dropElement);
@@ -535,7 +535,7 @@ class Autocomplete {
     this._dropElement = document.createElement("ul");
     this._dropElement.id = "ac-menu-" + counter;
     this._dropElement.classList.add("dropdown-menu", "autocomplete-menu", "p-0");
-    this._dropElement.style.maxHeight = "280px";
+    this._dropElement.style.maxHeight = MAX_MENU_HEIGHT + "px";
     if (!this._config.fullWidth) {
       this._dropElement.style.maxWidth = "360px";
     }
@@ -1188,24 +1188,39 @@ class Autocomplete {
     const isRTL = this._searchInput.dir === "rtl" || (this._searchInput.dir === "" && document.dir === "rtl");
     const fullWidth = this._config.fullWidth;
     const fixed = this._config.fixed;
+    const viewport = window.visualViewport;
 
     // Don't position left if not fixed since it may not work in all situations
     // due to offsetParent margin or in tables
     let left = null;
     let top = null;
+    let fixedOffsetX = 0;
+    let fixedOffsetY = 0;
+
+    // Reset any height overflow adjustement
+    this._dropElement.style.transform = "unset";
 
     if (fixed) {
-      left = bounds.x;
-      top = bounds.y + bounds.height;
+      if (viewport && (viewport.offsetLeft !== 0 || viewport.offsetTop !== 0)) {
+        // Safari measures client rectangles from the visual viewport while fixed
+        // positioning uses the layout viewport. Measure the actual delta instead
+        // of relying on browser-specific coordinate behavior.
+        this._dropElement.style.left = "0px";
+        this._dropElement.style.top = "0px";
+        const fixedOrigin = this._dropElement.getBoundingClientRect();
+        const dropStyle = window.getComputedStyle(this._dropElement);
+        fixedOffsetX = fixedOrigin.x - (parseFloat(dropStyle.marginLeft) || 0);
+        fixedOffsetY = fixedOrigin.y - (parseFloat(dropStyle.marginTop) || 0);
+      }
+
+      left = bounds.x - fixedOffsetX;
+      top = bounds.y + bounds.height - fixedOffsetY;
 
       // Align end
       if (isRTL && !fullWidth) {
         left -= this._dropElement.offsetWidth - bounds.width;
       }
     }
-
-    // Reset any height overflow adjustement
-    this._dropElement.style.transform = "unset";
 
     // Use full holder width
     if (fullWidth) {
@@ -1220,12 +1235,32 @@ class Autocomplete {
       this._dropElement.style.top = top + "px";
     }
 
-    // Overflow height
+    // Overflow height. Client rectangles and the visual viewport offsets do not
+    // always use the same coordinate space; fixedOffset converts between them.
     const dropBounds = this._dropElement.getBoundingClientRect();
-    const h = window.innerHeight;
+    let viewportTop = 0;
+    let viewportBottom = window.innerHeight;
+    if (fixed && viewport) {
+      viewportTop = viewport.offsetTop + fixedOffsetY;
+      viewportBottom = viewportTop + viewport.height;
+    }
+    const inputBottom = bounds.y + bounds.height;
+    const spaceBelow = viewportBottom - inputBottom;
+    const spaceAbove = bounds.y - viewportTop;
+    const naturalHeight = Math.max(dropBounds.height, this._dropElement.scrollHeight);
+    const menuHeight = Math.min(naturalHeight, MAX_MENU_HEIGHT);
+    const showAbove = fixed
+      ? menuHeight > spaceBelow && spaceAbove > spaceBelow
+      : dropBounds.y + dropBounds.height > viewportBottom;
 
-    // We display above input if it overflows
-    if (dropBounds.y + dropBounds.height > h) {
+    if (fixed) {
+      const availableHeight = Math.max(0, (showAbove ? spaceAbove : spaceBelow) - 4);
+      this._dropElement.style.maxHeight = Math.min(MAX_MENU_HEIGHT, availableHeight) + "px";
+    }
+
+    // Fixed menus only flip when more room is available above; other menus
+    // keep the previous overflow behavior.
+    if (showAbove) {
       // We need to add the offset twice
       const topOffset = fullWidth ? bounds.height + 4 : bounds.height;
       // In chrome, we need 100.1% to avoid blurry text
